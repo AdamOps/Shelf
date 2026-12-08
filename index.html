@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#1f6f6b"><link rel="manifest" href="manifest.json"><title>Shelf</title>
+<meta name="theme-color" content="#1f6f6b"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><title>Shelf</title>
 <style>
 :root{--bg:#f2f4f1;--fg:#1b2a2c;--mut:#667779;--card:#fff;--ac:#1f6f6b;--on:#fff;--ln:#dce2de;color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{--bg:#121a1b;--fg:#e4ecea;--mut:#8ea0a2;--card:#1a2527;--ac:#5cc2b8;--on:#08201d;--ln:#2a393b}}
@@ -25,6 +25,9 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);b
 nav button{flex:1;border:0;border-radius:0;margin:0;padding:14px 0;color:var(--mut)}nav .on{color:var(--ac);font-weight:700}
 #scan{position:fixed;inset:0;background:#000;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center}
 #scan[hidden]{display:none}#scan video{width:100%;max-height:75vh}#toast{position:fixed;left:16px;right:16px;bottom:80px;background:var(--fg);color:var(--bg);padding:10px 14px;border-radius:8px;display:none;z-index:10}
+.whs{position:relative;display:flex;gap:6px}.whs::after{content:"";position:absolute;left:0;right:0;top:36px;height:36px;border:1px solid var(--ac);border-left:0;border-right:0;pointer-events:none}
+.wh{height:108px;width:96px;overflow-y:scroll;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none;padding:36px 0;background:var(--card);border-radius:8px}
+.wh::-webkit-scrollbar{display:none}.wh i{display:block;height:36px;line-height:36px;text-align:center;font:normal 1.3rem system-ui;scroll-snap-align:center}
 </style></head><body>
 <main id="v"></main>
 <nav><button data-v="lib" onclick="go('lib')">Library</button><button data-v="add" onclick="go('add')">Add</button><button data-v="stats" onclick="go('stats')">Stats</button></nav>
@@ -44,7 +47,7 @@ const toast=m=>{const t=$('#toast');t.textContent=m;t.style.display='block';setT
 let view='lib',bid=null,flt='all',q='',year=new Date().getFullYear(),res=[],aq='',stream=null;
 
 function go(v,id){view=v;bid=id||null;render();scrollTo(0,0)}
-function render(){const y=scrollY;$('#v').innerHTML=view=='lib'?lib():view=='add'?add():view=='stats'?stats():book();
+function render(){const y=scrollY;$('#v').innerHTML=view=='lib'?lib():view=='add'?add():view=='stats'?stats():book();if(view=='book')initWheels();
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v==(view=='book'?'lib':view)));scrollTo(0,y)}
 const cover=b=>b.cover?`<img class="cv" src="${esc(b.cover)}" alt="" loading="lazy">`:`<div class="cv" style="background:hsl(${hue(b.title)} 35% 38%)"></div>`;
 const pct=b=>b.pages?Math.min(100,Math.round(cur(b).page/b.pages*100)):0;
@@ -68,7 +71,7 @@ function book(){const b=bk();if(!b){view='lib';return lib()}
  <input value="${esc(b.tags.join(', '))}" placeholder="Tags, comma separated" onchange="ed('tags',this.value.split(',').map(x=>x.trim()).filter(Boolean))">
  ${!r?`<button class="pri" onclick="sr(bk());render()">Start reading</button>`:`
  <h2>${s=='reading'?'Progress':'Finished'}</h2>
- ${s=='reading'?`<div class="pg"><input type="range" min="0" max="${b.pages||Math.max(r.page,1000)}" value="${r.page}" oninput="$('#pn').value=this.value" onchange="setPage(+this.value)"><input id="pn" type="number" inputmode="numeric" value="${r.page}" onchange="setPage(+this.value)"></div><div class="bar"><i style="width:${pct(b)}%"></i></div><p><button class="pri" onclick="fin()">Mark finished</button></p>`:`<p><button onclick="sr(bk());render()">Read again</button></p>`}
+ ${s=='reading'?`<div class="pg">${wheels(b,r)}<div><button class="pri" onclick="plus(100)">+100</button><input id="pn" type="number" inputmode="numeric" value="${r.page}" style="margin-top:8px" onchange="setPage(+this.value)"></div></div><div class="bar"><i style="width:${pct(b)}%"></i></div><p><button class="pri" onclick="fin()">Mark finished</button></p>`:`<p><button onclick="sr(bk());render()">Read again</button></p>`}
  <div class="pg"><label style="flex:1"><small>Started</small><input type="date" value="${r.start||''}" onchange="rd('start',this.value)"></label>${s=='finished'?`<label style="flex:1"><small>Finished</small><input type="date" value="${r.end}" onchange="rd('end',this.value)"></label>`:''}</div>
  <h2>Score and review${b.reads.length>1?' (read '+b.reads.length+')':''}</h2>
  <select onchange="rd('rating',this.value===''?null:+this.value)">${scoreOpts(r.rating)}</select>
@@ -88,6 +91,14 @@ function addNote(){const t=$('#nt').value.trim();if(!t)return;const b=bk(),r=cur
 function delNote(i){if(confirm('Remove this note?')){cur(bk()).notes.splice(i,1);save();render()}}
 function delBook(){if(confirm('Delete this book and all its reads and notes?')){db.books=db.books.filter(b=>b.id!=bid);save();go('lib')}}
 
+/* Page wheel: one scroll column from 0 to the last page, no rollover */
+const wheels=(b,r)=>`<div class="whs"><div class="wh" data-v="${r.page}">${Array.from({length:(b.pages||Math.max(r.page+500,1000))+1},(_,i)=>`<i>${i}</i>`).join('')}</div></div>`;
+let wt;
+const wval=()=>{const w=document.querySelector('.wh');return w?Math.max(0,Math.round(w.scrollTop/36)):cur(bk()).page};
+function initWheels(){const w=document.querySelector('.wh');if(w){w.scrollTop=+w.dataset.v*36;w.onscroll=wheel}}
+function wheel(){const v=wval(),n=$('#pn');if(n)n.value=v;clearTimeout(wt);wt=setTimeout(()=>{const b=bk();if(b&&cur(b)&&v!=cur(b).page)setPage(v)},700)}
+function plus(n){clearTimeout(wt);setPage(wval()+n)}
+
 /* Add: lookup, barcode, manual */
 async function look(x){x=x.trim();const isb=x.replace(/[-\s]/g,''),isIsbn=/^\d{9}[\dXx]$|^\d{13}$/.test(isb);
  const j=await(await fetch('https://www.googleapis.com/books/v1/volumes?maxResults=10&q='+encodeURIComponent(isIsbn?'isbn:'+isb:x))).json();
@@ -104,24 +115,38 @@ async function find(){aq=$('#aq').value;if(!aq.trim())return;$('#rs').innerHTML=
 function mk(x){const b={id:uid(),title:x.title||'Untitled',author:x.author||'',pages:x.pages||0,isbn:x.isbn||'',cover:x.cover||'',genre:x.genre||'',tags:[],reads:[],upd:Date.now()};db.books.push(b);return b}
 function pick(i,s){const x=res[i];let b=x.isbn&&db.books.find(z=>z.isbn==x.isbn);if(!b)b=mk(x);if(s&&status(b)!='reading')sr(b);save();go('book',b.id)}
 function man(){const t=$('#mt').value.trim();if(!t)return toast('Enter a title');const b=mk({title:t,author:$('#ma').value,pages:+$('#mp').value||0});save();go('book',b.id)}
-async function scan(){if(!('BarcodeDetector'in window)||!navigator.mediaDevices)return toast('Scanning is not available here. Type the ISBN instead.');
+const loadZX=()=>window.ZXing?Promise.resolve():new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';e.onload=ok;e.onerror=no;document.head.appendChild(e)});
+async function scan(){
+ if(!navigator.mediaDevices)return toast('Camera is not available here. Type the ISBN instead.');
+ let det;
+ try{if('BarcodeDetector'in window){const d=new BarcodeDetector({formats:['ean_13','ean_8','upc_a']});det=async v=>{const c=await d.detect(v);return c[0]&&c[0].rawValue}}
+ else{await loadZX();const h=new Map();h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_A]);
+  const rd=new ZXing.MultiFormatReader();rd.setHints(h);const cv=document.createElement('canvas'),cx=cv.getContext('2d');
+  det=async v=>{const k=Math.min(1,960/v.videoWidth);cv.width=v.videoWidth*k;cv.height=v.videoHeight*k;cx.drawImage(v,0,0,cv.width,cv.height);
+   try{return rd.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(cv)))).getText()}catch(e){return null}}}}
+ catch(e){return toast('Could not load the barcode scanner. Type the ISBN instead.')}
  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})}catch(e){return toast('Camera access was denied')}
  const v=$('#cam');v.srcObject=stream;$('#scan').hidden=false;await v.play();
- const d=new BarcodeDetector({formats:['ean_13','ean_8','upc_a']});
- const tick=async()=>{if(!stream)return;try{const c=await d.detect(v);if(c[0]){stopScan();$('#aq').value=c[0].rawValue;return find()}}catch(e){}setTimeout(tick,200)};tick()}
+ const tick=async()=>{if(!stream)return;try{const t=await det(v);if(t){stopScan();$('#aq').value=t;return find()}}catch(e){}setTimeout(tick,250)};tick()}
 function stopScan(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('#scan').hidden=true}
 
 /* Stats */
 const fin_=Y=>db.books.flatMap(b=>b.reads.filter(r=>r.end&&+r.end.slice(0,4)==Y).map(r=>({b,r}))).sort((a,c)=>a.r.end<c.r.end?-1:1);
 function pm(Y){const m=Array(12).fill(0);for(const b of db.books)for(const r of b.reads){if(r.log.length){let p=0;for(const[d,x]of r.log){if(+d.slice(0,4)==Y&&x>p)m[+d.slice(5,7)-1]+=x-p;p=x}}else if(r.end&&+r.end.slice(0,4)==Y)m[+r.end.slice(5,7)-1]+=b.pages||0}return m}
-const bars=v=>{const m=Math.max(...v,1);return`<svg class="ch" viewBox="0 0 312 120">${v.map((x,i)=>{const h=x/m*85,cx=i*26+13;return`<rect x="${i*26+3}" y="${100-h}" width="20" height="${h}" rx="2" style="fill:var(--ac)"/>${x?`<text x="${cx}" y="${96-h}" text-anchor="middle">${x}</text>`:''}<text x="${cx}" y="114" text-anchor="middle">${'JFMAMJJASOND'[i]}</text>`}).join('')}</svg>`};
+const MO=[...'JFMAMJJASOND'],SL=['0','.5','1','1.5','2','2.5','3','3.5','4','4.5','5'];
+const bars=(v,L=MO)=>{const m=Math.max(...v,1),w=312/v.length;return`<svg class="ch" viewBox="0 0 312 120">${v.map((x,i)=>{const h=x/m*85,cx=i*w+w/2;return`<rect x="${i*w+3}" y="${100-h}" width="${w-6}" height="${h}" rx="2" style="fill:var(--ac)"/>${x?`<text x="${cx}" y="${96-h}" text-anchor="middle">${x}</text>`:''}<text x="${cx}" y="114" text-anchor="middle">${L[i]}</text>`}).join('')}</svg>`};
+const med=a=>{if(!a.length)return null;a=[...a].sort((x,y)=>x-y);const m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2};
+const hist=()=>{const c=Array(11).fill(0);db.books.forEach(b=>b.reads.forEach(r=>{if(r.end&&r.rating!=null)c[Math.round(r.rating*2)]++}));return c};
+const line=v=>{const X=i=>28+i*24.5,Y=y=>100-y/5*85;let d='',on=false,dots='';
+ v.forEach((y,i)=>{if(y==null){on=false;return}d+=(on?'L':'M')+X(i)+' '+Y(y);on=true;dots+=`<circle cx="${X(i)}" cy="${Y(y)}" r="3" style="fill:var(--ac)"/><text x="${X(i)}" y="${Y(y)-6}" text-anchor="middle">${y}</text>`});
+ return`<svg class="ch" viewBox="0 0 312 120">${[0,1,2,3,4,5].map(g=>`<line x1="20" x2="310" y1="${Y(g)}" y2="${Y(g)}" style="stroke:var(--ln)"/><text x="14" y="${Y(g)+3}" text-anchor="end">${g}</text>`).join('')}<path d="${d}" fill="none" style="stroke:var(--ac);stroke-width:2"/>${dots}${MO.map((l,i)=>`<text x="${X(i)}" y="114" text-anchor="middle">${l}</text>`).join('')}</svg>`};
 function stats(){const ys=[...new Set([year,...db.books.flatMap(b=>b.reads.filter(r=>r.end).map(r=>+r.end.slice(0,4)))])].sort((a,b)=>b-a);
- const F=fin_(year),bm=Array(12).fill(0);F.forEach(({r})=>bm[+r.end.slice(5,7)-1]++);const P=pm(year),rt=F.filter(x=>x.r.rating!=null).map(x=>x.r.rating);
+ const F=fin_(year),bm=Array(12).fill(0);F.forEach(({r})=>bm[+r.end.slice(5,7)-1]++);const P=pm(year),rt=F.filter(x=>x.r.rating!=null).map(x=>x.r.rating),mr=Array.from({length:12},(_,m)=>med(F.filter(x=>+x.r.end.slice(5,7)-1==m&&x.r.rating!=null).map(x=>x.r.rating)));
  return`<h1>Stats</h1><select onchange="year=+this.value;render()">${ys.map(y=>`<option ${y==year?'selected':''}>${y}</option>`).join('')}</select>
  <div class="sum"><div><b>${F.length}</b><small>books finished</small></div><div><b>${P.reduce((a,b)=>a+b,0)}</b><small>pages read</small></div><div><b>${rt.length?(rt.reduce((a,b)=>a+b,0)/rt.length).toFixed(1):'–'}</b><small>average score</small></div></div>
  <label><small>Yearly goal (books)</small><input type="number" inputmode="numeric" value="${db.goal||''}" onchange="db.goal=+this.value||0;save();render()"></label>
  ${db.goal?`<div class="bar"><i style="width:${Math.min(100,F.length/db.goal*100)}%"></i></div><small>${F.length} of ${db.goal}</small>`:''}
- <h2>Books finished per month</h2>${bars(bm)}<h2>Pages read per month</h2>${bars(P)}
+ <h2>Books finished per month</h2>${bars(bm)}<h2>Pages read per month</h2>${bars(P)}<h2>Median score per month</h2>${line(mr)}<h2>Score distribution, all years</h2>${bars(hist(),SL)}
  <h2>Finished in ${year}</h2>${F.length?F.map(({b,r})=>`<div class="row" onclick="go('book','${b.id}')"><div><b>${esc(b.title)}</b><small>${esc(b.author)}, ${r.end}${r.rating!=null?', ★ '+r.rating:''}</small></div></div>`).join(''):'<small>Nothing finished yet this year.</small>'}
  <h2>All years</h2>${ys.map(y=>{const f=fin_(y);return`<small>${y}: ${f.length} books, ${pm(y).reduce((a,b)=>a+b,0)} pages</small>`}).join('')}
  <h2>Backup</h2><small>Your data lives only on this phone. Export a copy now and then.</small><p><button onclick="exp()">Export backup</button></p><input type="file" accept="application/json" onchange="imp(this.files[0])">`}
