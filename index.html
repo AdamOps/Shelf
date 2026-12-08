@@ -100,14 +100,25 @@ function wheel(){const v=wval(),n=$('#pn');if(n)n.value=v;clearTimeout(wt);wt=se
 function plus(n){clearTimeout(wt);setPage(wval()+n)}
 
 /* Add: lookup, barcode, manual */
-async function look(x){x=x.trim();const isb=x.replace(/[-\s]/g,''),isIsbn=/^\d{9}[\dXx]$|^\d{13}$/.test(isb);
- const j=await(await fetch('https://www.googleapis.com/books/v1/volumes?maxResults=10&q='+encodeURIComponent(isIsbn?'isbn:'+isb:x))).json();
- let r=(j.items||[]).map(i=>{const v=i.volumeInfo,ids=v.industryIdentifiers||[],id=ids.find(z=>z.type=='ISBN_13')||ids[0];
-  return{title:v.title+(v.subtitle?': '+v.subtitle:''),author:(v.authors||[]).join(', '),pages:v.pageCount||0,isbn:id?id.identifier:isIsbn?isb:'',cover:((v.imageLinks||{}).thumbnail||'').replace('http:','https:'),genre:(v.categories||[])[0]||''}});
- if(!r.length&&isIsbn){const o=(await(await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${isb}&format=json&jscmd=data`)).json())['ISBN:'+isb];
-  if(o)r=[{title:o.title,author:(o.authors||[]).map(a=>a.name).join(', '),pages:o.number_of_pages||0,isbn:isb,cover:(o.cover||{}).medium||'',genre:''}]}
- return r}
-const rlist=()=>res.map((x,i)=>`<div class="row" style="cursor:default">${cover(x)}<div><b>${esc(x.title)}</b><small>${esc(x.author)}${x.pages?', '+x.pages+' pages':''}</small><div class="acts"><button class="pri" onclick="pick(${i},1)">Start reading</button><button onclick="pick(${i},0)">Save for later</button></div></div></div>`).join('');
+let srt='rel';
+const isbn13=a=>(a||[]).find(i=>i.length==13)||(a||[])[0]||'';
+async function ol(x){const u='https://openlibrary.org/search.json?limit=50&fields=key,title,author_name,first_publish_year,number_of_pages_median,isbn,cover_i&',
+ g=k=>fetch(u+k+'='+encodeURIComponent(x)).then(r=>r.json()),R=await Promise.allSettled([g('author'),g('q')]);
+ if(R.every(p=>p.status!='fulfilled'))throw 0;const seen=new Set();
+ return R.flatMap(p=>p.status=='fulfilled'?p.value.docs||[]:[]).filter(d=>!seen.has(d.key)&&seen.add(d.key)).map(d=>({title:d.title,author:(d.author_name||[]).slice(0,3).join(', '),pages:d.number_of_pages_median||0,year:d.first_publish_year||0,isbn:isbn13(d.isbn),cover:d.cover_i?`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`:'',genre:''}))}
+async function gb(q,isb,isIsbn){const j=await(await fetch('https://www.googleapis.com/books/v1/volumes?maxResults=20&q='+encodeURIComponent(q))).json();
+ return(j.items||[]).map(i=>{const v=i.volumeInfo,ids=v.industryIdentifiers||[],id=ids.find(z=>z.type=='ISBN_13')||ids[0];
+  return{title:v.title+(v.subtitle?': '+v.subtitle:''),author:(v.authors||[]).join(', '),pages:v.pageCount||0,year:+(v.publishedDate||'').slice(0,4)||0,isbn:id?id.identifier:isIsbn?isb:'',cover:((v.imageLinks||{}).thumbnail||'').replace('http:','https:'),genre:(v.categories||[])[0]||''}})}
+async function look(x){x=x.trim();const isb=x.replace(/[-\s]/g,''),isIsbn=/^\d{9}[\dXx]$|^\d{13}$/.test(isb);let r=[],err=null;
+ if(!isIsbn)try{r=await ol(x)}catch(e){err=e}
+ if(!r.length)try{r=await gb(isIsbn?'isbn:'+isb:x,isb,isIsbn)}catch(e){err=err||e}
+ if(!r.length&&isIsbn)try{const o=(await(await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${isb}&format=json&jscmd=data`)).json())['ISBN:'+isb];
+  if(o)r=[{title:o.title,author:(o.authors||[]).map(a=>a.name).join(', '),pages:o.number_of_pages||0,year:+((o.publish_date||'').match(/\d{4}/)||[0])[0],isbn:isb,cover:(o.cover||{}).medium||'',genre:''}]}catch(e){err=err||e}
+ if(!r.length&&err)throw err;return r}
+const SO={rel:'Relevance',yd:'Year, newest first',ya:'Year, oldest first',ta:'Title, A to Z',td:'Title, Z to A',ld:'Length, longest first',la:'Length, shortest first'};
+function sorted(){const a=res.map((x,i)=>({...x,_i:i}));if(srt=='rel')return a;const k=srt[0],d=srt[1]=='d'?-1:1;
+ return a.sort((p,q)=>{let c;if(k=='t')c=p.title.localeCompare(q.title)*d;else{const A=k=='y'?p.year:p.pages,B=k=='y'?q.year:q.pages;if(!A||!B)return(!A)-(!B)||p._i-q._i;c=(A-B)*d}return c||p._i-q._i})}
+const rlist=()=>!res.length?'':`<select onchange="srt=this.value;$('#rs').innerHTML=rlist()">${Object.entries(SO).map(([k,l])=>`<option value="${k}" ${k==srt?'selected':''}>Sort: ${l}</option>`).join('')}</select>`+sorted().map(x=>`<div class="row" style="cursor:default">${cover(x)}<div><b>${esc(x.title)}</b><small>${esc(x.author)}${x.year?', '+x.year:''}${x.pages?', '+x.pages+' pages':''}</small><div class="acts"><button class="pri" onclick="pick(${x._i},1)">Start reading</button><button onclick="pick(${x._i},0)">Save for later</button></div></div></div>`).join('');
 const add=()=>`<h1>Add a book</h1><div class="srch"><input id="aq" type="search" enterkeyhint="search" placeholder="Title, author or ISBN" value="${esc(aq)}" onkeydown="event.key=='Enter'&&find()"><button class="pri" onclick="find()">Search</button></div><p><button onclick="scan()">Scan a barcode</button></p><div id="rs">${rlist()}</div>
 <details style="margin-top:20px"><summary>Add manually</summary><div style="margin-top:10px"><input id="mt" placeholder="Title"><input id="ma" placeholder="Author"><input id="mp" type="number" inputmode="numeric" placeholder="Pages"><button class="pri" onclick="man()">Add book</button></div></details>`;
 async function find(){aq=$('#aq').value;if(!aq.trim())return;$('#rs').innerHTML='<small>Searching…</small>';
